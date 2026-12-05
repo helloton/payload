@@ -1,0 +1,15 @@
+{
+ "project": "shopee-skill",
+ "version": "0.0.3-dev",
+ "path": "shopee-skill/dev/main/42a5e40f44bb",
+ "sha256": "42a5e40f44bb78a2d6eb1fa0c8f1f60620023eba071becfad133ac8231078034",
+ "files": {
+  "core.min.js": "42a5e40f44bb78a2d6eb1fa0c8f1f60620023eba071becfad133ac8231078034",
+  "login.min.js": "d8f2267348e35098550e0ec2c8861884cf6f200ef6e87df40bcd79f8b2f7bb37",
+  "purchase.min.js": "bece42ef093002965458a5af73c5ef6101b482ee3727b8e182b74cee299bdcc7",
+  "confirm.ogg": "705c2a42350b8195d286018136e938952a3621d95afc8e7a23224c37180cbe13",
+  "scan.ogg": "8d1d71bebfbca847075274dfa553196bc03aa631c071bbf5454fd679e3fcf889"
+ },
+ "commit": "139fc0282340946bf70da41f1c20b40e1521d7d4",
+ "published": 1796478834
+}
