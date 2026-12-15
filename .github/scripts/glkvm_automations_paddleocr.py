@@ -12,9 +12,11 @@ README's table follow. Nothing is changed when a download fails or does not matc
 Newer generations of a model (another repository, such as PP-OCRv6 for PP-OCRv5)
 are reported once each and not downloaded: the userscript needs changes for them.
 
-For the workflow: GITHUB_OUTPUT gets changed (true or false), message (the commit
-message), issue (an issue title, or nothing) and issue_file (the issue's text, where
-COMMIT stands for the commit to be made); GITHUB_STEP_SUMMARY gets the report.
+For the workflow, GITHUB_OUTPUT gets: changed (true or false) and message (the
+commit message); update and update_file (the title and text of the issue opened for
+an update, or nothing), done_file (the comment that marks it done once the copies are
+committed, where {commit} stands for that commit); newer and newer_file (the issue
+reporting newer generations, or nothing). GITHUB_STEP_SUMMARY gets the report.
 """
 
 import argparse
@@ -168,7 +170,7 @@ def write_readme(root, manifest):
 
 
 def run(root, hf, download_all=False):
-    """Checks and updates; returns (changed, commit message, issue title, report, issue text)."""
+    """Checks and updates; returns the report, and what the workflow commits and reports (see the top)."""
     with open(os.path.join(root, MANIFEST), encoding='utf-8') as file:
         manifest = json.load(file)
     folder = os.path.join(root, FOLDER, 'models')
@@ -203,30 +205,58 @@ def run(root, hf, download_all=False):
     else:
         report += ['Up to date with Hugging Face' + (', every file downloaded and checked.' if download_all else '.'), '']
     report += [f'- {note}' for note in notes] + ([''] if notes else [])
+    newer_list = [f'- [{repo}]({HF}/{repo})' for repo in newer]
     if newer:
         report += ['Newer generations on Hugging Face, not downloaded (the userscript needs changes for them):', '']
-        report += [f'- [{repo}]({HF}/{repo})' for repo in newer] + ['']
-    issue = list(report)
+        report += newer_list + ['']
+
+    result = {'changed': bool(updates or newer), 'report': '\n'.join(report), 'message': ''}
+    result.update(update='', update_body='', done='', newer='', newer_body='')
     if updates:
-        issue += ['The userscript keeps loading the files it is pinned to. To use these, pin them in its `PADDLE`:', '']
+        result['message'] = '\n'.join([f'{FOLDER}: PaddleOCR models updated from Hugging Face', ''] + updates + notes)
+        result['update'] = (
+            f'{FOLDER}: PaddleOCR models updated (' + '; '.join(line.split(' on ')[0] for line in updates) + ')'
+        )
+        result['update_body'] = '\n'.join(
+            ['Updated on Hugging Face:', '']
+            + [f'- {line}' for line in updates]
+            + [f'- {note}' for note in notes]
+            + [
+                '',
+                'The new files have been downloaded and checked against their SHA-256. This issue is closed as done',
+                f'once they are copied to `{FOLDER}/models`; it stays open if that does not finish.',
+            ]
+        )
+        done = [
+            f'Copied to `{FOLDER}/models` in {{commit}}.',
+            '',
+            'The userscript keeps loading the files it is pinned to. To use these, pin them in its `PADDLE`:',
+            '',
+        ]
         for model in manifest['models']:
             onnx = next(copy for copy in model['files'] if copy['file'].endswith('.onnx'))
-            issue += [
+            done += [
                 f'- {model["name"]}: `sha256: \'{onnx["sha256"]}\'`',
                 f'  - `{HF}/{model["repo"]}/resolve/{model["revision"]}/{onnx["from"]}`',
-                f'  - `https://cdn.jsdelivr.net/gh/helloton/payload@COMMIT/{FOLDER}/models/{onnx["file"]}`',
+                f'  - `https://cdn.jsdelivr.net/gh/helloton/payload@{{commit}}/{FOLDER}/models/{onnx["file"]}`',
             ]
-        issue.append('')
-
-    if updates:
-        message = '\n'.join([f'{FOLDER}: PaddleOCR models updated from Hugging Face', ''] + updates + notes)
-        title = f'{FOLDER}: PaddleOCR models updated (' + '; '.join(line.split(' on ')[0] for line in updates) + ')'
+        result['done'] = '\n'.join(done)
     elif newer:
-        message = f'{FOLDER}: newer PaddleOCR models on Hugging Face noted ({", ".join(newer)})'
-        title = f'{FOLDER}: newer PaddleOCR models on Hugging Face (' + ', '.join(r.split('/')[1] for r in newer) + ')'
-    else:
-        message = title = ''
-    return bool(updates or newer), message, title, '\n'.join(report), '\n'.join(issue)
+        result['message'] = f'{FOLDER}: newer PaddleOCR models on Hugging Face noted ({", ".join(newer)})'
+    if newer:
+        result['newer'] = (
+            f'{FOLDER}: newer PaddleOCR models on Hugging Face (' + ', '.join(r.split('/')[1] for r in newer) + ')'
+        )
+        result['newer_body'] = '\n'.join(
+            ['Newer generations of the models on Hugging Face:', '']
+            + newer_list
+            + [
+                '',
+                'They are not downloaded: the userscript needs changes for them (their files, settings and character',
+                'list differ). This issue stays open until you decide.',
+            ]
+        )
+    return result
 
 
 def main():
@@ -235,22 +265,26 @@ def main():
     parser.add_argument('--download-all', action='store_true', help='download and check every file')
     args = parser.parse_args()
     try:
-        changed, message, title, report, issue = run(args.root, HuggingFace(), args.download_all)
+        result = run(args.root, HuggingFace(), args.download_all)
     except Problem as problem:
         print(f'::error::{problem}')
         return 1
-    print(report)
-    issue_file = os.path.join(os.environ.get('RUNNER_TEMP') or tempfile.gettempdir(), 'glkvm-automations-issue.md')
-    with open(issue_file, 'w', encoding='utf-8') as file:
-        file.write(issue + '\n')
+    print(result['report'])
+    folder = os.environ.get('RUNNER_TEMP') or tempfile.gettempdir()
+    outputs = {'changed': 'true' if result['changed'] else 'false', 'update': result['update'], 'newer': result['newer']}
+    for name in ('update_body', 'done', 'newer_body'):
+        path = os.path.join(folder, f'glkvm-automations-{name.replace("_body", "")}.md')
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write(result[name] + '\n')
+        outputs[f'{name.replace("_body", "")}_file'] = path
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as file:
-            file.write(report + '\n')
+            file.write(result['report'] + '\n')
     if os.environ.get('GITHUB_OUTPUT'):
         delimiter = secrets.token_hex(16)
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as file:
-            file.write(f'changed={"true" if changed else "false"}\nissue={title}\nissue_file={issue_file}\n')
-            file.write(f'message<<{delimiter}\n{message}\n{delimiter}\n')
+            file.writelines(f'{name}={value}\n' for name, value in outputs.items())
+            file.write(f'message<<{delimiter}\n{result["message"]}\n{delimiter}\n')
     return 0
 
 

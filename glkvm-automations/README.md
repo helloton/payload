@@ -31,13 +31,14 @@ Every Monday (and when run by hand, in Actions), the workflow
 [glkvm-automations PaddleOCR models](../.github/workflows/glkvm-automations-paddleocr.yml) compares each model's newest
 commit on Hugging Face with the one its copies came from (`models/manifest.json`):
 
-- A changed model file or `inference.yml` is downloaded at that commit, checked against the SHA-256 and size Hugging
-  Face lists, and replaces the copy; this table and the manifest follow, in one commit. An issue gives the new pins for
-  the userscript, which keeps loading the files it is pinned to until it is updated. A changed `inference.yml` (the
-  pre- and post-processing and, for recognition, the character list) is pointed out: the userscript's settings must
-  match it.
+- A changed model file or `inference.yml` is downloaded at that commit and checked against the SHA-256 and size Hugging
+  Face lists. A new issue is opened for the update; the copy replaces the old one, with this table and the manifest, in
+  one commit; the issue is then closed as done, with the new pins for the userscript (which keeps loading the files it
+  is pinned to until it is updated). If the copy does not finish, the issue stays open and says so, and the next run
+  carries on in it. A changed `inference.yml` (the pre- and post-processing and, for recognition, the character list)
+  is pointed out: the userscript's settings must match it.
 - A newer generation of a model (another repository, such as PP-OCRv6 for PP-OCRv5) is reported in an issue, once, and
-  not downloaded: the userscript needs changes for it.
+  not downloaded: the userscript needs changes for it. That issue stays open until you close it.
 
 Nothing is changed when a download fails or does not match. `models/manifest.json` lists the copies and the newer
 generations already reported.

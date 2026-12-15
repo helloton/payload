@@ -116,10 +116,10 @@ class UpdateTest(unittest.TestCase):
 
     def test_up_to_date_nothing_changes_and_only_the_settings_are_read(self):
         hf = FakeHuggingFace()
-        changed, message, title, report, issue = self.run_update(hf)
-        self.assertFalse(changed)
-        self.assertEqual((message, title), ('', ''))
-        self.assertIn('Up to date with Hugging Face.', report)
+        result = self.run_update(hf)
+        self.assertFalse(result['changed'])
+        self.assertEqual((result['message'], result['update'], result['newer']), ('', '', ''))
+        self.assertIn('Up to date with Hugging Face.', result['report'])
         self.assertEqual(self.payload.manifest(), self.before)
         self.assertEqual([path for _, _, path in hf.fetched], ['inference.yml', 'inference.yml'], 'models not downloaded')
         self.assertEqual(self.payload.leftovers(), [])
@@ -127,28 +127,34 @@ class UpdateTest(unittest.TestCase):
     def test_a_newer_commit_with_the_same_files_is_only_noted(self):
         hf = FakeHuggingFace()
         hf.repos[DET] = ('e' * 40, dict(FILES[DET]))
-        changed, _, _, report, _ = self.run_update(hf)
-        self.assertFalse(changed)
-        self.assertIn('PP-OCRv5_mobile_det: Hugging Face has a newer commit (eeeeeee), with the same files.', report)
+        result = self.run_update(hf)
+        self.assertFalse(result['changed'])
+        self.assertIn('PP-OCRv5_mobile_det: Hugging Face has a newer commit (eeeeeee), with the same files.', result['report'])
         self.assertEqual(self.payload.manifest(), self.before)
 
     def test_a_new_model_is_downloaded_at_its_commit_checked_and_replaces_the_copy(self):
         hf = FakeHuggingFace()
         hf.repos[DET] = ('e' * 40, {**FILES[DET], 'inference.onnx': b'det model v2'})
-        changed, message, title, report, issue = self.run_update(hf)
-        self.assertTrue(changed)
+        result = self.run_update(hf)
+        self.assertTrue(result['changed'])
         self.assertIn((DET, 'e' * 40, 'inference.onnx'), hf.fetched)
         self.assertEqual(self.payload.read('models/PP-OCRv5_mobile_det.onnx', 'rb'), b'det model v2')
         det = self.payload.manifest()['models'][0]
         self.assertEqual(det['revision'], 'e' * 40)
         self.assertEqual(det['files'][0], {'file': 'PP-OCRv5_mobile_det.onnx', 'from': 'inference.onnx', 'sha256': sha(b'det model v2'), 'size': 12})
         self.assertEqual(self.payload.manifest()['models'][1], self.before['models'][1], 'the other model as it was')
-        self.assertEqual(title, 'glkvm-automations: PaddleOCR models updated (PP-OCRv5_mobile_det: ddddddd → eeeeeee)')
-        self.assertTrue(message.startswith('glkvm-automations: PaddleOCR models updated from Hugging Face\n\n'))
-        self.assertIn('PP-OCRv5_mobile_det: ddddddd → eeeeeee on Hugging Face (PP-OCRv5_mobile_det.onnx)', report)
-        self.assertIn(f"sha256: '{sha(b'det model v2')}'", issue)
-        self.assertIn(f'https://huggingface.co/{DET}/resolve/{"e" * 40}/inference.onnx', issue)
-        self.assertIn('https://cdn.jsdelivr.net/gh/helloton/payload@COMMIT/glkvm-automations/models/PP-OCRv5_mobile_det.onnx', issue)
+        line = 'PP-OCRv5_mobile_det: ddddddd → eeeeeee on Hugging Face (PP-OCRv5_mobile_det.onnx)'
+        self.assertEqual(result['update'], 'glkvm-automations: PaddleOCR models updated (PP-OCRv5_mobile_det: ddddddd → eeeeeee)')
+        self.assertTrue(result['message'].startswith('glkvm-automations: PaddleOCR models updated from Hugging Face\n\n'))
+        self.assertIn(line, result['report'])
+        self.assertIn(line, result['update_body'])
+        self.assertIn('This issue is closed as done', result['update_body'])
+        done = result['done']  # the comment that marks it done, once committed
+        self.assertTrue(done.startswith('Copied to `glkvm-automations/models` in {commit}.'))
+        self.assertIn(f"sha256: '{sha(b'det model v2')}'", done)
+        self.assertIn(f'https://huggingface.co/{DET}/resolve/{"e" * 40}/inference.onnx', done)
+        self.assertIn('https://cdn.jsdelivr.net/gh/helloton/payload@{commit}/glkvm-automations/models/PP-OCRv5_mobile_det.onnx', done)
+        self.assertEqual((result['newer'], result['newer_body']), ('', ''), 'no other issue')
         readme = self.payload.read('README.md')
         self.assertIn(f'| `models/PP-OCRv5_mobile_det.onnx` | text detection | [{DET}](https://huggingface.co/{DET}/tree/{"e" * 40})', readme)
         self.assertTrue(readme.endswith(f'{update.TABLE_END}\n\nMore.\n'))
@@ -157,12 +163,12 @@ class UpdateTest(unittest.TestCase):
     def test_changed_settings_are_pointed_out_with_the_character_list_for_thai(self):
         hf = FakeHuggingFace()
         hf.repos[REC] = ('s' * 40, {**FILES[REC], 'inference.yml': b'rec settings and characters v2'})
-        changed, message, _, report, _ = self.run_update(hf)
-        self.assertTrue(changed)
+        result = self.run_update(hf)
+        self.assertTrue(result['changed'])
         self.assertEqual(self.payload.read('models/th_PP-OCRv5_mobile_rec.yml', 'rb'), b'rec settings and characters v2')
         note = 'th_PP-OCRv5_mobile_rec: its inference.yml changed. Check the pre- and post-processing, and the character list, against the userscript before it uses this model.'
-        self.assertIn(note, report)
-        self.assertIn(note, message)
+        for text in (result['report'], result['message'], result['update_body']):
+            self.assertIn(note, text)
 
     def test_a_download_that_is_not_the_listed_file_changes_nothing(self):
         hf = FakeHuggingFace()
@@ -200,24 +206,33 @@ class UpdateTest(unittest.TestCase):
             'PaddlePaddle/th_PP-OCRv6_mobile_rec_onnx',
             'PaddlePaddle/th_PP-OCRv6_mobile_rec',  # not ONNX
         ]
-        changed, message, title, report, issue = self.run_update(FakeHuggingFace(models=models))
-        self.assertTrue(changed)
+        result = self.run_update(FakeHuggingFace(models=models))
+        self.assertTrue(result['changed'])
         new = ['PaddlePaddle/PP-OCRv6_tiny_det_onnx', 'PaddlePaddle/th_PP-OCRv6_mobile_rec_onnx']
-        self.assertEqual(title, 'glkvm-automations: newer PaddleOCR models on Hugging Face (PP-OCRv6_tiny_det_onnx, th_PP-OCRv6_mobile_rec_onnx)')
-        self.assertEqual(message, f'glkvm-automations: newer PaddleOCR models on Hugging Face noted ({", ".join(new)})')
+        self.assertEqual(result['newer'], 'glkvm-automations: newer PaddleOCR models on Hugging Face (PP-OCRv6_tiny_det_onnx, th_PP-OCRv6_mobile_rec_onnx)')
+        self.assertEqual(result['message'], f'glkvm-automations: newer PaddleOCR models on Hugging Face noted ({", ".join(new)})')
         for repo in new:
-            self.assertIn(f'- [{repo}](https://huggingface.co/{repo})', report)
-        self.assertNotIn('pin them', issue)
+            self.assertIn(f'- [{repo}](https://huggingface.co/{repo})', result['report'])
+            self.assertIn(f'- [{repo}](https://huggingface.co/{repo})', result['newer_body'])
+        self.assertIn('This issue stays open until you decide.', result['newer_body'])
+        self.assertEqual((result['update'], result['done']), ('', ''), 'no update issue')
         self.assertEqual(self.payload.manifest()['newerSeen'], sorted(['PaddlePaddle/PP-OCRv6_small_det_onnx', *new]))
-        changed, *_ = self.run_update(FakeHuggingFace(models=models))
-        self.assertFalse(changed, 'not reported again')
+        self.assertFalse(self.run_update(FakeHuggingFace(models=models))['changed'], 'not reported again')
+
+    def test_an_update_and_a_newer_generation_make_two_issues(self):
+        hf = FakeHuggingFace(models=['PaddlePaddle/th_PP-OCRv6_mobile_rec_onnx'])
+        hf.repos[REC] = ('s' * 40, {**FILES[REC], 'inference.onnx': b'rec model v2'})
+        result = self.run_update(hf)
+        self.assertEqual(result['update'], 'glkvm-automations: PaddleOCR models updated (th_PP-OCRv5_mobile_rec: rrrrrrr → sssssss)')
+        self.assertEqual(result['newer'], 'glkvm-automations: newer PaddleOCR models on Hugging Face (th_PP-OCRv6_mobile_rec_onnx)')
+        self.assertTrue(result['message'].startswith('glkvm-automations: PaddleOCR models updated from Hugging Face'))
 
     def test_download_all_checks_every_file_and_changes_nothing(self):
         hf = FakeHuggingFace()
-        changed, _, _, report, _ = self.run_update(hf, download_all=True)
-        self.assertFalse(changed)
+        result = self.run_update(hf, download_all=True)
+        self.assertFalse(result['changed'])
         self.assertEqual(len(hf.fetched), 4)
-        self.assertIn('Up to date with Hugging Face, every file downloaded and checked.', report)
+        self.assertIn('Up to date with Hugging Face, every file downloaded and checked.', result['report'])
         self.assertEqual(self.payload.leftovers(), [])
 
 

@@ -1,8 +1,10 @@
 # Keeps glkvm-automations/models (the PaddleOCR models of GLKVM Automations) in step
 # with PaddlePaddle's repositories on Hugging Face: every Monday, when run by hand,
-# and when this check itself changes. A changed model is downloaded, checked against
-# its SHA-256 and committed; an issue gives the new pins for the userscript. Newer
-# generations are reported in an issue, once each, and not downloaded.
+# and when this check itself changes. A changed model is downloaded and checked
+# against its SHA-256; an issue is opened for it, the copy is committed, and the
+# issue is closed as done with the new pins for the userscript (it stays open if
+# the copy does not finish). Newer generations are reported in an issue, once each,
+# left open, and not downloaded.
 # See .github/scripts/glkvm_automations_paddleocr.py and glkvm-automations/README.md.
 name: glkvm-automations PaddleOCR models
 
@@ -23,7 +25,7 @@ on:
 
 permissions:
   contents: write # commit the updated models
-  issues: write # report updates and newer generations
+  issues: write # an issue per update (closed when copied), and for newer generations
 
 concurrency:
   group: glkvm-automations-paddleocr
@@ -41,6 +43,26 @@ jobs:
       - name: Check Hugging Face, download and check what changed
         id: check
         run: python3 .github/scripts/glkvm_automations_paddleocr.py ${{ inputs.download && '--download-all' || '' }}
+
+      - name: Open an issue for the update
+        id: open
+        if: steps.check.outputs.update != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.check.outputs.update }}
+          FILE: ${{ steps.check.outputs.update_file }}
+        run: |
+          # The same update still open (its copy did not finish before): carry on in that issue.
+          # shellcheck disable=SC2016 # $ENV.TITLE is jq's, not the shell's
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+            --jq 'map(select(.title == $ENV.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body 'Found again: copying it now.'
+          else
+            url=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$FILE")
+            number=${url##*/}
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Commit and push
         id: push
@@ -61,13 +83,32 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Committed as $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Report it in an issue
-        if: steps.check.outputs.issue != ''
+      - name: Mark the update done
+        if: steps.open.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: ${{ steps.check.outputs.issue }}
-          FILE: ${{ steps.check.outputs.issue_file }}
+          NUMBER: ${{ steps.open.outputs.number }}
+          FILE: ${{ steps.check.outputs.done_file }}
           COMMIT: ${{ steps.push.outputs.commit }}
         run: |
-          sed -i "s|@COMMIT/|@${COMMIT}/|g" "$FILE"
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$FILE"
+          sed -i "s|{commit}|${COMMIT}|g" "$FILE"
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$FILE"
+          gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --reason completed
+
+      - name: Say the copy did not finish
+        if: failure() && steps.open.outputs.number != '' && steps.push.outputs.commit == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.open.outputs.number }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY"
+          --body "The copy did not finish: this run failed ($RUN). It is tried again at the next run."
+
+      - name: Report newer generations
+        if: steps.check.outputs.newer != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.check.outputs.newer }}
+          FILE: ${{ steps.check.outputs.newer_file }}
+        run: gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$FILE"
