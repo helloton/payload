@@ -1,0 +1,73 @@
+# Keeps glkvm-automations/models (the PaddleOCR models of GLKVM Automations) in step
+# with PaddlePaddle's repositories on Hugging Face: every Monday, when run by hand,
+# and when this check itself changes. A changed model is downloaded, checked against
+# its SHA-256 and committed; an issue gives the new pins for the userscript. Newer
+# generations are reported in an issue, once each, and not downloaded.
+# See .github/scripts/glkvm_automations_paddleocr.py and glkvm-automations/README.md.
+name: glkvm-automations PaddleOCR models
+
+on:
+  schedule:
+    - cron: '17 1 * * 1' # Mondays at 01:17 UTC (08:17 in Bangkok)
+  workflow_dispatch:
+    inputs:
+      download:
+        description: Download and check every file, even when up to date
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/glkvm-automations-paddleocr.yml
+      - .github/scripts/*glkvm_automations_paddleocr.py
+
+permissions:
+  contents: write # commit the updated models
+  issues: write # report updates and newer generations
+
+concurrency:
+  group: glkvm-automations-paddleocr
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test the check
+        run: python3 -m unittest discover -s .github/scripts -p 'test_glkvm_automations_paddleocr.py'
+
+      - name: Check Hugging Face, download and check what changed
+        id: check
+        run: python3 .github/scripts/glkvm_automations_paddleocr.py ${{ inputs.download && '--download-all' || '' }}
+
+      - name: Commit and push
+        id: push
+        if: steps.check.outputs.changed == 'true'
+        env:
+          MESSAGE: ${{ steps.check.outputs.message }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add glkvm-automations
+          git commit -q -F - <<< "$MESSAGE"
+          for attempt in 1 2 3; do
+            if git push -q origin HEAD:main; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 10
+            git pull -q --rebase --depth=50 origin main # another commit landed on main meanwhile
+          done
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Committed as $(git rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report it in an issue
+        if: steps.check.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.check.outputs.issue }}
+          FILE: ${{ steps.check.outputs.issue_file }}
+          COMMIT: ${{ steps.push.outputs.commit }}
+        run: |
+          sed -i "s|@COMMIT/|@${COMMIT}/|g" "$FILE"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$FILE"

@@ -1,0 +1,60 @@
+{
+  "about": "The copies in this folder and where they come from. Kept in step with Hugging Face every week by .github/workflows/glkvm-automations-paddleocr.yml; newerSeen lists the newer generations already reported.",
+  "models": [
+    {
+      "name": "PP-OCRv5_mobile_det",
+      "what": "text detection",
+      "repo": "PaddlePaddle/PP-OCRv5_mobile_det_onnx",
+      "revision": "e6f4fa85f00e168c862bc462aebca69eef9b3d3d",
+      "files": [
+        {
+          "file": "PP-OCRv5_mobile_det.onnx",
+          "from": "inference.onnx",
+          "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+          "size": 4826518
+        },
+        {
+          "file": "PP-OCRv5_mobile_det.yml",
+          "from": "inference.yml",
+          "sha256": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699",
+          "size": 903
+        }
+      ],
+      "newer": {
+        "search": "_det_onnx",
+        "pattern": "PaddlePaddle/PP-OCRv(\\d+)_[a-z]+_det_onnx",
+        "generation": 5
+      }
+    },
+    {
+      "name": "th_PP-OCRv5_mobile_rec",
+      "what": "text recognition, Thai",
+      "repo": "PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx",
+      "revision": "1d4adbbafb1034a2fd6618498575b81ea7b69f69",
+      "files": [
+        {
+          "file": "th_PP-OCRv5_mobile_rec.onnx",
+          "from": "inference.onnx",
+          "sha256": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
+          "size": 7891015
+        },
+        {
+          "file": "th_PP-OCRv5_mobile_rec.yml",
+          "from": "inference.yml",
+          "sha256": "f6ba7fefc38ca1ff398ddafa75d67d16e0b3757c4e6c833adffee98a981766c9",
+          "size": 4667
+        }
+      ],
+      "newer": {
+        "search": "th_PP-OCRv",
+        "pattern": "PaddlePaddle/th_PP-OCRv(\\d+)_[a-z]+_rec_onnx",
+        "generation": 5
+      }
+    }
+  ],
+  "newerSeen": [
+    "PaddlePaddle/PP-OCRv6_medium_det_onnx",
+    "PaddlePaddle/PP-OCRv6_small_det_onnx",
+    "PaddlePaddle/PP-OCRv6_tiny_det_onnx"
+  ]
+}
