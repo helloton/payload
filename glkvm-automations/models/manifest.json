@@ -5,12 +5,12 @@
       "name": "PP-OCRv5_mobile_det",
       "what": "text detection",
       "repo": "PaddlePaddle/PP-OCRv5_mobile_det_onnx",
-      "revision": "df0bd9dee2bc627e80a2a1798ccab35a332e22d6",
+      "revision": "e6f4fa85f00e168c862bc462aebca69eef9b3d3d",
       "files": [
         {
           "file": "PP-OCRv5_mobile_det.onnx",
           "from": "inference.onnx",
-          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
           "size": 4826518
         },
         {
